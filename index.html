@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#245b4a">
+  <meta name="description" content="Persönliche Punkteliste mit automatischer Summenberechnung">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>Punkteliste</title>
+  <style>
+    :root { color-scheme: light; --green:#245b4a; --line:#d8e1dc; --bg:#f4f7f5; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:#17231e; padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom); }
+    header { max-width:900px; margin:0 auto; padding:18px 4px 12px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    h1 { font-size:1.45rem; margin:0; }
+    .actions { display:flex; gap:8px; }
+    button { border:0; border-radius:10px; padding:10px 13px; font:inherit; font-weight:600; background:var(--green); color:white; cursor:pointer; }
+    button.secondary { background:#e2ebe6; color:#244638; }
+    main { max-width:900px; margin:0 auto; }
+    .hint { color:#5c6b63; font-size:.88rem; margin:0 4px 12px; }
+    .table-wrap { overflow-x:auto; background:white; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 10px #173a2910; }
+    table { border-collapse:collapse; width:100%; min-width:540px; table-layout:fixed; }
+    th,td { border-bottom:1px solid var(--line); border-right:1px solid var(--line); text-align:center; padding:7px 5px; height:48px; }
+    th:last-child,td:last-child { border-right:0; }
+    th { background:#eaf1ed; color:#244638; font-size:.9rem; position:sticky; top:0; }
+    th:first-child { width:48px; }
+    td.number { font-weight:700; color:#52645a; }
+    tr.gap-row td { height:18px; padding:0; background:#fafcfb; border-bottom:0; }
+    input { width:100%; min-width:0; border:1px solid transparent; border-radius:7px; padding:8px 2px; text-align:center; font:inherit; font-size:1rem; color:#17231e; background:#f7faf8; }
+    input:focus { outline:2px solid #78a891; background:white; }
+    tr.total-row td { background:#eaf1ed; font-weight:750; border-top:2px solid #9db8a9; border-bottom:0; }
+    tr.total-row td:first-child { color:#244638; }
+    footer { max-width:900px; margin:12px auto; color:#69766f; font-size:.8rem; text-align:center; }
+    @media (max-width:480px) { header { padding-top:14px; } h1 { font-size:1.25rem; } button { padding:9px 10px; font-size:.88rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Punkteliste</h1>
+    <div class="actions">
+      <button class="secondary" id="addBtn" type="button">+ Zeile</button>
+      <button class="secondary" id="resetBtn" type="button">Zurücksetzen</button>
+    </div>
+  </header>
+  <main>
+    <p class="hint">Werte eintragen – die Summen werden automatisch aktualisiert und gespeichert.</p>
+    <div class="table-wrap">
+      <table aria-label="Punkteliste">
+        <thead><tr><th>N</th><th>Moni</th><th>Matze</th><th>Gabi</th><th>Martin</th></tr></thead>
+        <tbody id="rows"></tbody>
+        <tfoot><tr class="total-row"><td>Σ</td><td id="sum0">0</td><td id="sum1">0</td><td id="sum2">0</td><td id="sum3">0</td></tr></tfoot>
+      </table>
+    </div>
+  </main>
+  <footer>Die Einträge bleiben auf diesem Gerät gespeichert.</footer>
+<script>
+(() => {
+  const KEY = "punkteliste-v1";
+  const tbody = document.getElementById("rows");
+  let rounds = [];
+  function blankRound() { return ["","","",""]; }
+  function load() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (Array.isArray(parsed) && parsed.length) rounds = parsed.map(r => Array.from({length:4},(_,i)=>r[i] ?? ""));
+    } catch {}
+    if (!rounds.length) rounds = [blankRound()];
+  }
+  function save() { localStorage.setItem(KEY, JSON.stringify(rounds)); }
+  function numeric(v) {
+    if (v === "" || v === null || v === undefined) return 0;
+    const n = Number(String(v).trim().replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  }
+  function format(n) {
+    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(8))).replace(".", ",");
+  }
+  function render(focusIndex = null, focusCol = null) {
+    tbody.replaceChildren();
+    rounds.forEach((round, i) => {
+      const tr = document.createElement("tr");
+      const num = document.createElement("td");
+      num.className = "number"; num.textContent = String(i + 1);
+      tr.appendChild(num);
+      round.forEach((value, j) => {
+        const td = document.createElement("td");
+        const input = document.createElement("input");
+        input.type = "text"; input.inputMode = "decimal";
+        input.autocomplete = "off"; input.setAttribute("aria-label", ["Moni","Matze","Gabi","Martin"][j] + ", Runde " + (i+1));
+        input.placeholder = "–"; input.value = value;
+        input.addEventListener("input", () => {
+          rounds[i][j] = input.value;
+          save(); updateTotals();
+        });
+        td.appendChild(input); tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+      if (i !== rounds.length - 1) {
+        const gap = document.createElement("tr"); gap.className = "gap-row";
+        const cell = document.createElement("td"); cell.colSpan = 5; cell.setAttribute("aria-hidden","true");
+        gap.appendChild(cell); tbody.appendChild(gap);
+      }
+    });
+    updateTotals();
+    if (focusIndex !== null) {
+      const inputs = tbody.querySelectorAll("input");
+      inputs[focusIndex * 4 + (focusCol ?? 0)]?.focus();
+    }
+  }
+  function updateTotals() {
+    for (let j=0;j<4;j++) {
+      const total = rounds.reduce((s,r)=>s+numeric(r[j]),0);
+      document.getElementById("sum"+j).textContent = format(total);
+    }
+  }
+  document.getElementById("addBtn").addEventListener("click", () => {
+    rounds.push(blankRound()); save(); render(rounds.length-1,0);
+  });
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    if (!confirm("Alle Einträge wirklich löschen?")) return;
+    rounds = [blankRound()]; save(); render();
+  });
+  load(); render();
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+  }
+})();
+</script>
+</body>
+</html>
